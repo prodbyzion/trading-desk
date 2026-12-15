@@ -313,6 +313,17 @@ def last_12m(eq: pd.Series) -> float:
     return float(100 * (eq.iloc[-1] / base_val - 1))
 
 
+def yearly(eq: pd.Series, bench: pd.Series) -> list:
+    rows = []
+    for y in sorted(set(eq.index.year)):
+        e, b = eq[eq.index.year == y], bench[bench.index.year == y]
+        pe, pb = eq[eq.index.year < y], bench[bench.index.year < y]
+        e0 = pe.iloc[-1] if len(pe) else e.iloc[0]
+        b0 = pb.iloc[-1] if len(pb) else b.iloc[0]
+        rows.append((y, 100 * (e.iloc[-1] / e0 - 1), 100 * (b.iloc[-1] / b0 - 1)))
+    return rows
+
+
 def trade_stats(tr: pd.DataFrame) -> dict:
     if tr.empty:
         return dict(trades=0, win_rate=0.0, avg_win=0.0, avg_loss=0.0, pf=0.0, avg_r=0.0)
@@ -388,13 +399,23 @@ def main() -> int:
                             f"{cagr(r.equity):.1f}% | {max_drawdown(r.equity):.1f}% | {'pass' if ok else 'FAIL'} |")
 
     g = bt["go_criteria"]
-    checks = [
-        ("Trades", f"{st['trades']}", f">= {g['min_trades']}", st["trades"] >= g["min_trades"]),
-        ("Profit factor", f"{st['pf']:.2f}", f"> {g['min_profit_factor']}", st["pf"] > g["min_profit_factor"]),
-        ("Last 12 months", f"{l12:+.1f}%", "> 0%", (l12 > 0) or not g["last_12m_positive"]),
-        ("Max drawdown", f"{dd:.1f}%", f"better than -{g['max_drawdown_pct']}%", dd > -g["max_drawdown_pct"]),
-        ("Robustness (+-20%)", "see table", "all PF > 1.0", rob_ok),
-    ]
+    checks = [("Trades", f"{st['trades']}", f">= {g['min_trades']}", st["trades"] >= g["min_trades"])]
+    if g.get("min_profit_factor") is not None:
+        checks.append(("Profit factor", f"{st['pf']:.2f}", f"> {g['min_profit_factor']}", st["pf"] > g["min_profit_factor"]))
+    if g.get("last_12m_positive"):
+        checks.append(("Last 12 months", f"{l12:+.1f}%", "> 0%", l12 > 0))
+    if g.get("max_drawdown_pct") is not None:
+        checks.append(("Max drawdown", f"{dd:.1f}%", f"better than -{g['max_drawdown_pct']}%", dd > -g["max_drawdown_pct"]))
+    checks.append(("Robustness (+-20%)", "see table", "all PF > 1.0", rob_ok))
+    spy_cagr, spy_dd_v = cagr(spy_eq), max_drawdown(spy_eq)
+    if g.get("max_cagr_gap_vs_benchmark") is not None:
+        gap = spy_cagr - cg
+        checks.append(("CAGR vs SPY", f"{cg:.1f}% vs {spy_cagr:.1f}%",
+                       f"at most {g['max_cagr_gap_vs_benchmark']} pts below", gap <= g["max_cagr_gap_vs_benchmark"]))
+    if g.get("max_dd_ratio_vs_benchmark") is not None:
+        ratio = dd / spy_dd_v if spy_dd_v else 0.0
+        checks.append(("Max drawdown vs SPY", f"{dd:.1f}% vs {spy_dd_v:.1f}%",
+                       f"at most {int(100 * g['max_dd_ratio_vs_benchmark'])}% of SPY's", ratio <= g["max_dd_ratio_vs_benchmark"]))
     if g.get("beat_benchmark_risk_adjusted"):
         mar = cg / abs(dd) if dd else float("inf")
         spy_dd = max_drawdown(spy_eq)
@@ -415,7 +436,7 @@ def main() -> int:
     reasons = base.trades.reason.value_counts().to_dict() if not base.trades.empty else {}
 
     lines = [
-        f"# Backtest report ({strat}): {'GO' if go else 'NO-GO'}",
+        f"# Backtest report ({strat}, from {start[:4]}): {'GO' if go else 'NO-GO'}",
         "",
         f"Period {eq.index[0].date()} to {eq.index[-1].date()}, start capital "
         f"${cfg['account']['demo_capital']:,}, costs {cfg['costs']['fx_fee_pct']}% FX + "
@@ -437,6 +458,12 @@ def main() -> int:
         f"| Max drawdown | {dd:.1f}% | {max_drawdown(spy_eq):.1f}% |",
         f"| Last 12 months | {l12:+.1f}% | {last_12m(spy_eq):+.1f}% |",
         f"| Final value | ${eq.iloc[-1]:,.0f} | ${spy_eq.iloc[-1]:,.0f} |",
+        "",
+        "## Calendar years (Desk vs SPY)",
+        "",
+        "| Year | Desk | SPY |",
+        "| --- | --- | --- |",
+        *[f"| {y} | {dv:+.1f}% | {sv:+.1f}% |" for y, dv, sv in yearly(eq, spy_eq)],
         "",
         "## Trades",
         "",
