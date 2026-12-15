@@ -1,0 +1,56 @@
+name: desk-bot
+
+# Trend Rotation bot, Trading 212 DEMO only.
+# Scheduled: every weekday 15:00 UTC (16:00 Zurich), after the US open in summer and winter.
+# Mode for scheduled runs = repository variable BOT_MODE ("check" or "trade"; default check).
+on:
+  schedule:
+    - cron: "0 15 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = read-only, trade = place demo orders"
+        required: true
+        default: check
+        type: choice
+        options: [check, trade]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desk-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODE: ${{ github.event.inputs.mode || vars.BOT_MODE || 'check' }}
+      T212_ENV: ${{ vars.T212_ENV || 'demo' }}
+      T212_API_KEY: ${{ secrets.T212_API_KEY }}
+      T212_API_SECRET: ${{ secrets.T212_API_SECRET }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Run bot
+        run: python bot/rotation_bot.py
+
+      - name: Save state and journal
+        if: always()
+        run: |
+          git config user.name "desk-bot"
+          git config user.email "desk-bot@users.noreply.github.com"
+          git add state journal 2>/dev/null || true
+          git commit -m "Desk bot run ${MODE}" || echo "No changes"
+          git push
