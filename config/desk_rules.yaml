@@ -1,0 +1,63 @@
+# ============================================================================
+# DESK RULES  -  single source of truth for the backtest and the bot.
+# Change a number here, never "in a prompt".
+# ============================================================================
+
+account:
+  currency: CHF            # Trading 212 account currency
+  demo_capital: 10000      # used by the backtest (in USD)
+  live_budget_chf: 180     # ~ $200, hard cap for live trading (Phase 7)
+
+risk:
+  risk_per_trade_pct: 1.0      # % of capital risked between entry and stop
+  max_position_pct: 33.3       # max size of one position, % of capital
+  max_open_positions: 3
+  daily_loss_limit_pct: 2.0    # kill switch
+  max_losing_streak: 3         # kill switch
+  max_chase_pct: 0.5           # skip if next open is >0.5% above signal close
+
+costs:                          # per side (buy and sell each pay this)
+  fx_fee_pct: 0.15             # Trading 212 FX fee, CHF account buying USD stocks
+  slippage_pct: 0.05
+
+signal:                         # Desk Signal  -  identical to desk_signal.pine
+  ema_lengths: [8, 21, 50, 200]
+  breakout_lookback: 20
+  volume_avg_length: 20
+  volume_multiple: 1.5
+  rsi_length: 14
+  rsi_threshold: 50
+  atr_length: 14
+  atr_filter_lookback: 100
+  atr_filter_percentile: 90
+
+exits:
+  stop_atr_multiple: 2.0
+  target_atr_multiple: 3.0
+  max_hold_days: 10
+  exit_on_sell_signal: true
+
+universe:
+  min_price: 10
+  min_avg_volume: 1000000
+  # Test set: liquid US stocks/ETFs, deliberately NOT tech-heavy because the
+  # existing AI pie is already concentrated in tech.
+  watchlist: [SPY, IWM, DIA, XLE, XLF, XLV, JPM, XOM, LLY, COST, WMT, CAT, V, HD, UNH]
+  # Tickers held in the AI pie. The bot may never buy or sell these.
+  pie_blocklist: [GOOG, GOOGL, AMZN, AAPL, META, MSFT, NVDA, AMD, AVGO, CSCO,
+                  TSM, ANET, ASML, MU, MPWR]
+
+calendar:
+  # No new entries on these dates (Fed decisions, CPI). Updated in the Sunday review.
+  blackout_dates: []
+  earnings_buffer_days: 10     # bot skips entries with earnings inside this window
+
+backtest:
+  start: "2018-01-01"          # measurement start (data loads from 2016 for EMA warm-up)
+  benchmark: SPY
+  go_criteria:
+    min_trades: 30
+    min_profit_factor: 1.2
+    last_12m_positive: true
+    max_drawdown_pct: 15
+    robustness_shift_pct: 20   # stop, target, lookback shifted +-20% must stay PF > 1.0
