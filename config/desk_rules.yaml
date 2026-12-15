@@ -96,12 +96,17 @@ calendar:
   earnings_buffer_days: 10     # bot skips stock entries with earnings inside this window
 
 backtest:
-  start: "2018-01-01"          # measurement start (data loads 2 years earlier for warm-up)
+  # Research question 15 Dec 2026: Trend Rotation as crash protection, 2007-today.
+  # Bot criteria used for runs 1-3 (2018 start): min_profit_factor 1.2,
+  # last_12m_positive true, max_drawdown_pct 15, beat_benchmark_risk_adjusted true.
+  start: "2007-01-01"          # measurement start (data loads 2 years earlier for warm-up)
   benchmark: SPY
   go_criteria:
     min_trades: 30
-    min_profit_factor: 1.2
-    last_12m_positive: true
-    max_drawdown_pct: 15
+    min_profit_factor: null
+    last_12m_positive: false
+    max_drawdown_pct: null
     robustness_shift_pct: 20   # each robustness setting shifted +-20% must keep PF > 1.0
-    beat_benchmark_risk_adjusted: true   # CAGR / |max drawdown| must beat holding SPY
+    beat_benchmark_risk_adjusted: false
+    max_cagr_gap_vs_benchmark: 2.0     # CAGR at most 2 %-points below SPY
+    max_dd_ratio_vs_benchmark: 0.5     # max drawdown at most half of SPY's
