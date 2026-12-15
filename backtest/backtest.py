@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from desk import data as desk_data  # noqa: E402
-from desk.signals import compute  # noqa: E402
+from desk.signals import compute_for  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -49,13 +49,17 @@ class Result:
 
 
 def simulate(frames: dict[str, pd.DataFrame], cfg: dict, start: str) -> Result:
-    risk, costs, ex = cfg["risk"], cfg["costs"], cfg["exits"]
+    strat = cfg["strategy"]
+    scfg = cfg["strategies"][strat]
+    risk, costs, ex = cfg["risk"], cfg["costs"], scfg["exits"]
     capital = float(cfg["account"]["demo_capital"])
     slip = costs["slippage_pct"] / 100
     fx = costs["fx_fee_pct"] / 100
     blackout = {pd.Timestamp(d) for d in cfg["calendar"].get("blackout_dates", [])}
 
-    sigs = {t: compute(df, cfg["signal"], cfg["universe"]) for t, df in frames.items()}
+    sigs = {t: compute_for(strat, df, scfg["signal"], cfg["universe"]) for t, df in frames.items()}
+    tgt_mult = ex.get("target_atr_multiple")
+    tradable = set(scfg["watchlist"])
     bench = cfg["backtest"]["benchmark"]
     dates = sigs[bench].index if bench in sigs else sorted(set().union(*[s.index for s in sigs.values()]))
     dates = [d for d in dates if d >= pd.Timestamp(start)]
@@ -121,7 +125,7 @@ def simulate(frames: dict[str, pd.DataFrame], cfg: dict, start: str) -> Result:
                 continue
             entry = bar.Open * (1 + slip)
             stop = entry - ex["stop_atr_multiple"] * sig_atr
-            target = entry + ex["target_atr_multiple"] * sig_atr
+            target = entry + tgt_mult * sig_atr if tgt_mult else float("inf")
             if stop <= 0 or entry <= stop:
                 continue
             shares = equity_open * risk["risk_per_trade_pct"] / 100 / (entry - stop)
@@ -173,10 +177,10 @@ def simulate(frames: dict[str, pd.DataFrame], cfg: dict, start: str) -> Result:
         if i < pause_until or nxt is None or nxt in blackout:
             continue
         for t, s in sigs.items():
-            if d in s.index and t not in positions:
+            if t in tradable and d in s.index and t not in positions:
                 bar = s.loc[d]
                 if bar.buy:
-                    pending.append((t, bar.Close, bar.atr, bar.vol_ratio))
+                    pending.append((t, bar.Close, bar.atr, bar["rank"]))
 
     # close anything still open at the last close (for stats only)
     last = dates[-1]
@@ -226,19 +230,24 @@ def trade_stats(tr: pd.DataFrame) -> dict:
     )
 
 
-def variant(cfg: dict, path: tuple, factor: float) -> dict:
+def variant(cfg: dict, path: tuple, factor: float) -> tuple[dict, float]:
     c = copy.deepcopy(cfg)
     sect, key = path
-    val = c[sect][key] * factor
-    c[sect][key] = int(round(val)) if isinstance(cfg[sect][key], int) else round(val, 2)
-    return c
+    node = c["strategies"][c["strategy"]][sect]
+    orig = node[key]
+    val = orig * factor
+    node[key] = max(1, int(round(val))) if isinstance(orig, int) else round(val, 2)
+    return c, node[key]
 
 
 # -------------------------------------------------------------------- report
 def main() -> int:
     cfg = yaml.safe_load((ROOT / "config" / "desk_rules.yaml").read_text())
     uni = cfg["universe"]
-    clash = set(uni["watchlist"]) & set(uni["pie_blocklist"])
+    strat = cfg["strategy"]
+    scfg = cfg["strategies"][strat]
+    watchlist = scfg["watchlist"]
+    clash = set(watchlist) & set(uni["pie_blocklist"])
     if clash:
         print(f"ERROR: watchlist contains pie tickers: {sorted(clash)}")
         return 1
@@ -246,7 +255,7 @@ def main() -> int:
     bt = cfg["backtest"]
     start = bt["start"]
     load_from = str(int(start[:4]) - 2) + start[4:]
-    tickers = list(dict.fromkeys(uni["watchlist"] + [bt["benchmark"]]))
+    tickers = list(dict.fromkeys(watchlist + [bt["benchmark"]]))
     frames, missing = {}, []
     for t in tickers:
         try:
@@ -269,20 +278,15 @@ def main() -> int:
     spy_eq = spy / spy.iloc[0] * float(cfg["account"]["demo_capital"])
 
     shifts = cfg["backtest"]["go_criteria"]["robustness_shift_pct"] / 100
-    tests = [
-        ("Stop multiple", ("exits", "stop_atr_multiple")),
-        ("Target multiple", ("exits", "target_atr_multiple")),
-        ("Breakout lookback", ("signal", "breakout_lookback")),
-    ]
     rob_rows, rob_ok = [], True
-    for name, path in tests:
+    for path in scfg.get("robustness", []):
         for f in (1 - shifts, 1 + shifts):
-            v = variant(cfg, path, f)
+            v, newval = variant(cfg, tuple(path), f)
             r = simulate(frames, v, start)
             s = trade_stats(r.trades)
             ok = s["pf"] > 1.0
             rob_ok &= ok
-            rob_rows.append(f"| {name} = {v[path[0]][path[1]]} | {s['trades']} | {s['pf']:.2f} | "
+            rob_rows.append(f"| {path[1]} = {newval} | {s['trades']} | {s['pf']:.2f} | "
                             f"{cagr(r.equity):.1f}% | {max_drawdown(r.equity):.1f}% | {'pass' if ok else 'FAIL'} |")
 
     g = bt["go_criteria"]
@@ -308,12 +312,12 @@ def main() -> int:
     reasons = base.trades.reason.value_counts().to_dict() if not base.trades.empty else {}
 
     lines = [
-        f"# Backtest report: {'GO' if go else 'NO-GO'}",
+        f"# Backtest report ({strat}): {'GO' if go else 'NO-GO'}",
         "",
         f"Period {eq.index[0].date()} to {eq.index[-1].date()}, start capital "
         f"${cfg['account']['demo_capital']:,}, costs {cfg['costs']['fx_fee_pct']}% FX + "
         f"{cfg['costs']['slippage_pct']}% slippage per side.",
-        f"Watchlist: {', '.join(t for t in uni['watchlist'] if t in frames)}."
+        f"Watchlist: {', '.join(t for t in watchlist if t in frames)}."
         + (f" Missing data: {', '.join(missing)}." if missing else ""),
         "",
         "## Verdict",
@@ -345,7 +349,7 @@ def main() -> int:
         "| --- | --- | --- | --- |",
         per_ticker,
         "",
-        "## Robustness (each setting shifted -20% and +20%)",
+        "## Robustness (each setting shifted -20% and +20%, rounded)",
         "",
         "| Variant | Trades | PF | CAGR | Max DD | |",
         "| --- | --- | --- | --- | --- | --- |",
