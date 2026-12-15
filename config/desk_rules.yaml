@@ -90,6 +90,13 @@ strategies:
       - [signal, top_n]
       - [exits, disaster_stop_pct]
 
+rotation_bot:                 # settings for bot/rotation_bot.py (Trend Rotation, demo only)
+  budget: 10000                # total the bot may use, in account currency (demo)
+  cash_buffer_pct: 2           # keep 2% of free cash unused (price moves, fees)
+  min_order_value: 20          # skip buys smaller than this (account currency)
+  max_orders_per_run: 12       # kill switch: more orders than this in one run
+  kill_fill_deviation_pct: 5   # kill switch: fill this far from yesterday's close
+
 calendar:
   # No new entries on these dates (Fed decisions, CPI). Updated in the Sunday review.
   blackout_dates: []
