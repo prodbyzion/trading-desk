@@ -1,0 +1,97 @@
+//@version=6
+// ============================================================================
+// Desk Signal  -  Amir's AI Trading Desk
+// Exactly the entry/exit rules from the Desk Rules (Phase 1).
+// The bot (Python) uses the same formulas, so chart and bot always agree.
+// Use it on the DAILY timeframe.
+// ============================================================================
+indicator("Desk Signal", overlay = true, max_labels_count = 500, max_boxes_count = 50)
+
+// ---------------------------------------------------------------- inputs ----
+breakoutLen = input.int(20,   "Breakout lookback (days)",      minval = 2)
+volLen      = input.int(20,   "Volume average length",         minval = 2)
+volMult     = input.float(1.5, "Volume multiple",              minval = 0.1, step = 0.1)
+rsiLen      = input.int(14,   "RSI length",                    minval = 2)
+atrLen      = input.int(14,   "ATR length",                    minval = 2)
+atrPctLen   = input.int(100,  "ATR filter lookback",           minval = 10)
+atrPctCap   = input.float(90, "ATR filter percentile (block above)", minval = 50, maxval = 100)
+stopMult    = input.float(2.0, "Stop = entry - X * ATR",       step = 0.1)
+targetMult  = input.float(3.0, "Target = entry + X * ATR",     step = 0.1)
+pivotLen    = input.int(5,    "Swing zone pivot strength",     minval = 1)
+showZones   = input.bool(true, "Show swing high/low zones")
+
+// ------------------------------------------------------------ indicators ----
+e8   = ta.ema(close, 8)                 // fast EMA
+e21  = ta.ema(close, 21)                // short EMA
+e50  = ta.ema(close, 50)                // medium EMA
+e200 = ta.ema(close, 200)               // long EMA
+
+bullStack = e8 > e21 and e21 > e50 and e50 > e200   // all four stacked up
+bearStack = e8 < e21 and e21 < e50 and e50 < e200   // all four stacked down
+
+priorHigh = ta.highest(high, breakoutLen)[1]   // highest high of the PREVIOUS 20 days
+priorLow  = ta.lowest(low, breakoutLen)[1]     // lowest low of the PREVIOUS 20 days
+
+volAvg  = ta.sma(volume, volLen)        // 20-day average volume (incl. today)
+volOk   = volume >= volMult * volAvg    // volume spike
+
+rsi = ta.rsi(close, rsiLen)             // RSI(14), Wilder smoothing
+atr = ta.atr(atrLen)                    // ATR(14), Wilder smoothing
+
+atrCap  = ta.percentile_linear_interpolation(atr, atrPctLen, atrPctCap)
+calm    = atr < atrCap                  // volatility filter: not in top 10%
+
+// --------------------------------------------------------------- signals ----
+// Only confirmed (closed) daily bars, so signals never repaint.
+buySignal  = barstate.isconfirmed and bullStack and close > priorHigh and volOk and rsi > 50 and calm
+sellSignal = barstate.isconfirmed and bearStack and close < priorLow  and volOk and rsi < 50 and calm
+
+// ----------------------------------------------------------- EMA ribbon -----
+p8   = plot(e8,   "EMA 8",   color = color.new(color.teal, 0))
+p21  = plot(e21,  "EMA 21",  color = color.new(color.blue, 0))
+p50  = plot(e50,  "EMA 50",  color = color.new(color.orange, 0))
+p200 = plot(e200, "EMA 200", color = color.new(color.gray, 0), linewidth = 2)
+ribbonColor = bullStack ? color.new(color.green, 85) : bearStack ? color.new(color.red, 85) : na
+fill(p8, p200, color = ribbonColor, title = "Ribbon fill")
+
+// ---------------------------------------------------------- BUY / SELL ------
+if buySignal
+    stopPx   = close - stopMult * atr
+    targetPx = close + targetMult * atr
+    tip = "Entry ~ " + str.tostring(close, format.mintick) +
+          "\nStop " + str.tostring(stopPx, format.mintick) +
+          "\nTarget " + str.tostring(targetPx, format.mintick) +
+          "\nRSI " + str.tostring(rsi, "#.0") +
+          "\nVol x" + str.tostring(volume / volAvg, "#.0")
+    label.new(bar_index, low, "BUY", style = label.style_label_up, color = color.green,
+              textcolor = color.white, size = size.small, tooltip = tip)
+
+if sellSignal
+    label.new(bar_index, high, "SELL", style = label.style_label_down, color = color.red,
+              textcolor = color.white, size = size.small,
+              tooltip = "Exit signal (bot is long-only: closes open position)")
+
+// ------------------------------------------------------- swing zones --------
+ph = ta.pivothigh(high, pivotLen, pivotLen)   // confirmed swing high (pivotLen bars late)
+pl = ta.pivotlow(low, pivotLen, pivotLen)     // confirmed swing low
+
+var box hiBox = na
+var box loBox = na
+
+if showZones and not na(ph)
+    if not na(hiBox)
+        box.delete(hiBox)
+    hiBox := box.new(bar_index - pivotLen, ph, bar_index, ph - 0.25 * atr,
+                     extend = extend.right, border_color = color.new(color.red, 60),
+                     bgcolor = color.new(color.red, 88))
+
+if showZones and not na(pl)
+    if not na(loBox)
+        box.delete(loBox)
+    loBox := box.new(bar_index - pivotLen, pl + 0.25 * atr, bar_index, pl,
+                     extend = extend.right, border_color = color.new(color.green, 60),
+                     bgcolor = color.new(color.green, 88))
+
+// --------------------------------------------------------------- alerts -----
+alertcondition(buySignal,  "Desk Signal BUY",  "Desk Signal BUY on {{ticker}} at {{close}}")
+alertcondition(sellSignal, "Desk Signal SELL", "Desk Signal SELL on {{ticker}} at {{close}}")
