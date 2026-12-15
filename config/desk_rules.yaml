@@ -3,6 +3,9 @@
 # Change a number here, never "in a prompt".
 # ============================================================================
 
+# Which strategy the backtest (and later the bot) uses: dip | breakout
+strategy: dip
+
 account:
   currency: CHF            # Trading 212 account currency
   demo_capital: 10000      # used by the backtest (in USD)
@@ -20,44 +23,69 @@ costs:                          # per side (buy and sell each pay this)
   fx_fee_pct: 0.15             # Trading 212 FX fee, CHF account buying USD stocks
   slippage_pct: 0.05
 
-signal:                         # Desk Signal  -  identical to desk_signal.pine
-  ema_lengths: [8, 21, 50, 200]
-  breakout_lookback: 20
-  volume_avg_length: 20
-  volume_multiple: 1.5
-  rsi_length: 14
-  rsi_threshold: 50
-  atr_length: 14
-  atr_filter_lookback: 100
-  atr_filter_percentile: 90
-
-exits:
-  stop_atr_multiple: 2.0
-  target_atr_multiple: 3.0
-  max_hold_days: 10
-  exit_on_sell_signal: true
-
 universe:
   min_price: 10
   min_avg_volume: 1000000
-  # Test set: liquid US stocks/ETFs, deliberately NOT tech-heavy because the
-  # existing AI pie is already concentrated in tech.
-  watchlist: [SPY, IWM, DIA, XLE, XLF, XLV, JPM, XOM, LLY, COST, WMT, CAT, V, HD, UNH]
   # Tickers held in the AI pie. The bot may never buy or sell these.
   pie_blocklist: [GOOG, GOOGL, AMZN, AAPL, META, MSFT, NVDA, AMD, AVGO, CSCO,
                   TSM, ANET, ASML, MU, MPWR]
 
+strategies:
+  # ---------------------------------------------------------------- run 1 --
+  breakout:                    # Desk Signal  -  NO-GO on 15 Dec 2026 (PF 1.07)
+    watchlist: [SPY, IWM, DIA, XLE, XLF, XLV, JPM, XOM, LLY, COST, WMT, CAT, V, HD, UNH]
+    signal:
+      ema_lengths: [8, 21, 50, 200]
+      breakout_lookback: 20
+      volume_avg_length: 20
+      volume_multiple: 1.5
+      rsi_length: 14
+      rsi_threshold: 50
+      atr_length: 14
+      atr_filter_lookback: 100
+      atr_filter_percentile: 90
+    exits:
+      stop_atr_multiple: 2.0
+      target_atr_multiple: 3.0
+      max_hold_days: 10
+      exit_on_sell_signal: true
+    robustness:
+      - [exits, stop_atr_multiple]
+      - [exits, target_atr_multiple]
+      - [signal, breakout_lookback]
+
+  # ------------------------------------------------------- revision 1 ------
+  dip:                         # Dip Buyer: short pullbacks inside an uptrend
+    # Broad and sector ETFs; no tech / Amazon-heavy funds (pie overlap).
+    watchlist: [SPY, DIA, IWM, MDY, XLF, XLV, XLE, XLI, XLP, XLU, XLB, XLRE]
+    signal:
+      trend_sma: 200           # only buy above the 200-day average
+      rsi_length: 2
+      rsi_entry_below: 10      # RSI(2) below 10 = sharp short-term dip
+      exit_sma: 5              # sell after the first close above the 5-day average
+      atr_length: 14
+    exits:
+      stop_atr_multiple: 3.0   # disaster stop
+      target_atr_multiple: null
+      max_hold_days: 10
+      exit_on_sell_signal: true
+    robustness:
+      - [signal, rsi_entry_below]
+      - [signal, exit_sma]
+      - [exits, stop_atr_multiple]
+      - [signal, trend_sma]
+
 calendar:
   # No new entries on these dates (Fed decisions, CPI). Updated in the Sunday review.
   blackout_dates: []
-  earnings_buffer_days: 10     # bot skips entries with earnings inside this window
+  earnings_buffer_days: 10     # bot skips stock entries with earnings inside this window
 
 backtest:
-  start: "2018-01-01"          # measurement start (data loads from 2016 for EMA warm-up)
+  start: "2018-01-01"          # measurement start (data loads 2 years earlier for warm-up)
   benchmark: SPY
   go_criteria:
     min_trades: 30
     min_profit_factor: 1.2
     last_12m_positive: true
     max_drawdown_pct: 15
-    robustness_shift_pct: 20   # stop, target, lookback shifted +-20% must stay PF > 1.0
+    robustness_shift_pct: 20   # each robustness setting shifted +-20% must keep PF > 1.0
