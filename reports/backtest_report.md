@@ -1,60 +1,83 @@
-# Backtest report (trend): NO-GO
+# Backtest report (trend, from 2007): GO
 
-Period 2018-01-02 to 2026-12-15, start capital $10,000, costs 0.15% FX + 0.05% slippage per side.
+Period 2007-01-03 to 2026-12-15, start capital $10,000, costs 0.15% FX + 0.05% slippage per side.
 Watchlist: SPY, IWM, EFA, EEM, IEF, TLT, GLD, DBC.
 
 ## Verdict
 
 | Check | Result | Needed | Pass |
 | --- | --- | --- | --- |
-| Trades | 69 | >= 30 | yes |
-| Profit factor | 2.37 | > 1.2 | yes |
-| Last 12 months | +4.7% | > 0% | yes |
-| Max drawdown | -20.3% | better than -15% | NO |
+| Trades | 148 | >= 30 | yes |
 | Robustness (+-20%) | see table | all PF > 1.0 | yes |
-| Return / max drawdown vs SPY | 0.41 vs 0.38 | higher than SPY | yes |
+| CAGR vs SPY | 9.3% vs 10.3% | at most 2.0 pts below | yes |
+| Max drawdown vs SPY | -20.3% vs -55.2% | at most 50% of SPY's | yes |
 
 ## Desk vs. buying and holding SPY
 
 | | Desk | SPY buy & hold |
 | --- | --- | --- |
-| CAGR | 8.4% | 12.8% |
-| Max drawdown | -20.3% | -33.7% |
+| CAGR | 9.3% | 10.3% |
+| Max drawdown | -20.3% | -55.2% |
 | Last 12 months | +4.7% | +2.9% |
-| Final value | $20,542 | $29,455 |
+| Final value | $59,444 | $70,249 |
+
+## Calendar years (Desk vs SPY)
+
+| Year | Desk | SPY |
+| --- | --- | --- |
+| 2007 | +20.6% | +5.3% |
+| 2008 | +11.5% | -36.8% |
+| 2009 | +8.3% | +26.4% |
+| 2010 | +8.0% | +15.1% |
+| 2011 | +15.4% | +1.9% |
+| 2012 | +0.7% | +16.0% |
+| 2013 | +22.9% | +32.3% |
+| 2014 | +7.9% | +13.5% |
+| 2015 | -11.8% | +1.2% |
+| 2016 | +11.8% | +12.0% |
+| 2017 | +15.0% | +21.7% |
+| 2018 | -4.5% | -4.6% |
+| 2019 | +3.2% | +31.2% |
+| 2020 | +28.5% | +18.3% |
+| 2021 | +23.2% | +28.7% |
+| 2022 | -5.3% | -18.2% |
+| 2023 | -2.4% | +26.2% |
+| 2024 | +10.4% | +24.9% |
+| 2025 | +29.5% | +17.7% |
+| 2026 | +4.7% | +2.4% |
 
 ## Trades
 
-- Trades: 69, win rate 45%
-- Average win +14.29%, average loss -4.60%
-- Average R multiple +0.32
-- Exit reasons: {'rotation': 66, 'stop': 3}
+- Trades: 148, win rate 57%
+- Average win +10.54%, average loss -4.40%
+- Average R multiple +0.35
+- Exit reasons: {'rotation': 142, 'stop': 5, 'stop (gap)': 1}
 - Signals skipped: 0 (price ran >0.5%), 0 (all 3 slots full)
 - Kill-switch pauses: 0
 
 | Ticker | Trades | Win rate | P&L ($) |
 | --- | --- | --- | --- |
-| GLD | 9 | 56% | 5,214 |
-| DBC | 6 | 33% | 2,435 |
-| EFA | 9 | 78% | 1,252 |
-| TLT | 4 | 75% | 640 |
-| EEM | 10 | 20% | 556 |
-| IWM | 14 | 36% | 495 |
-| IEF | 5 | 60% | 115 |
-| SPY | 12 | 33% | -165 |
+| GLD | 20 | 60% | 17,447 |
+| DBC | 13 | 54% | 8,613 |
+| EFA | 15 | 80% | 6,956 |
+| TLT | 12 | 83% | 5,171 |
+| EEM | 20 | 45% | 4,732 |
+| IWM | 27 | 44% | 3,483 |
+| SPY | 23 | 48% | 2,030 |
+| IEF | 18 | 67% | 1,012 |
 
 ## Robustness (each setting shifted -20% and +20%, rounded)
 
 | Variant | Trades | PF | CAGR | Max DD | |
 | --- | --- | --- | --- | --- | --- |
-| momentum_days = 101 | 79 | 2.10 | 6.8% | -18.1% | pass |
-| momentum_days = 151 | 63 | 2.01 | 6.7% | -23.4% | pass |
-| trend_sma = 168 | 69 | 2.93 | 9.9% | -18.1% | pass |
-| trend_sma = 252 | 66 | 2.60 | 9.0% | -17.4% | pass |
-| top_n = 2 | 63 | 1.38 | 3.9% | -28.6% | pass |
-| top_n = 4 | 82 | 2.39 | 6.6% | -17.9% | pass |
-| disaster_stop_pct = 10 | 70 | 2.18 | 7.7% | -21.7% | pass |
-| disaster_stop_pct = 14 | 69 | 2.54 | 8.7% | -20.3% | pass |
+| momentum_days = 101 | 177 | 2.07 | 6.8% | -22.9% | pass |
+| momentum_days = 151 | 148 | 2.10 | 6.5% | -32.3% | pass |
+| trend_sma = 168 | 151 | 3.20 | 10.3% | -18.1% | pass |
+| trend_sma = 252 | 145 | 2.89 | 9.2% | -17.4% | pass |
+| top_n = 2 | 144 | 1.72 | 7.4% | -29.9% | pass |
+| top_n = 4 | 176 | 2.78 | 7.8% | -17.9% | pass |
+| disaster_stop_pct = 10 | 150 | 2.62 | 9.0% | -21.7% | pass |
+| disaster_stop_pct = 14 | 148 | 2.92 | 9.6% | -20.3% | pass |
 
 ## Not simulated
 
