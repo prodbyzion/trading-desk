@@ -61,8 +61,44 @@ def atr(df: pd.DataFrame, length: int) -> pd.Series:
     return rma(tr, length)
 
 
+def compute_dip(df: pd.DataFrame, sig: dict, universe: dict | None = None) -> pd.DataFrame:
+    """Dip Buyer: RSI(2) dip while above the 200-day average; exit above the 5-day average.
+
+    Adds `buy`, `sell` (= exit condition), `atr` and `rank` (higher = deeper dip).
+    """
+    out = df.copy()
+    c = out["Close"]
+    trend_len = int(sig["trend_sma"])
+    trend = c.rolling(trend_len).mean()
+    exit_ma = c.rolling(int(sig["exit_sma"])).mean()
+    r = rsi(c, int(sig["rsi_length"]))
+    a = atr(out, int(sig["atr_length"]))
+
+    buy = (c > trend) & (r < float(sig["rsi_entry_below"]))
+    if universe:
+        vol_avg = out["Volume"].rolling(20).mean()
+        buy = buy & (c > float(universe["min_price"])) & (vol_avg > float(universe["min_avg_volume"]))
+    sell = c > exit_ma
+
+    out["rsi"], out["atr"] = r, a
+    out["rank"] = -r
+    out["buy"] = buy.fillna(False).astype(bool)
+    out["sell"] = sell.fillna(False).astype(bool)
+    return out
+
+
+def compute_for(strategy: str, df: pd.DataFrame, sig: dict, universe: dict | None = None) -> pd.DataFrame:
+    if strategy == "dip":
+        return compute_dip(df, sig, universe)
+    if strategy == "breakout":
+        out = compute(df, sig, universe)
+        out["rank"] = out["vol_ratio"]
+        return out
+    raise ValueError(f"unknown strategy {strategy!r}")
+
+
 def compute(df: pd.DataFrame, sig: dict, universe: dict | None = None) -> pd.DataFrame:
-    """Return df with indicator columns plus boolean `buy` and `sell`."""
+    """Breakout Desk Signal. Return df with indicator columns plus boolean `buy` and `sell`."""
     out = df.copy()
     c = out["Close"]
     l1, l2, l3, l4 = sig["ema_lengths"]
